@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OboTech_Store - POS System</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        :root { --glass: rgba(255, 255, 255, 0.12); --border: rgba(255, 255, 255, 0.2); }
+        body {
+            margin: 0; font-family: 'Inter', sans-serif;
+            background: linear-gradient(rgba(0,0,0,0.7), rgba(0,0,0,0.7)), url('https://images.unsplash.com/photo-1556742049-139422cb096c?auto=format&fit=crop&w=1350&q=80');
+            background-size: cover; background-attachment: fixed; color: white; padding: 20px;
+        }
+        .container { display: grid; grid-template-columns: 350px 1fr; gap: 20px; max-width: 1300px; margin: auto; }
+        .card { background: var(--glass); backdrop-filter: blur(15px); border: 1px solid var(--border); border-radius: 15px; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        .header-store { text-align: center; margin-bottom: 20px; }
+        .header-store h1 { margin: 0; color: #60a5fa; letter-spacing: 2px; }
+        
+        input { width: 100%; padding: 10px; margin: 8px 0; border-radius: 8px; border: none; background: rgba(255,255,255,0.9); color: #333; box-sizing: border-box; }
+        .item-list { background: rgba(0,0,0,0.2); padding: 10px; border-radius: 8px; margin-bottom: 10px; border-left: 4px solid #60a5fa; }
+        
+        button { padding: 10px; border-radius: 8px; border: none; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        .btn-add { background: #60a5fa; color: white; width: 100%; margin-bottom: 10px; }
+        .btn-submit { background: #10b981; color: white; width: 100%; font-size: 1.1em; }
+        .action-icon { cursor: pointer; margin: 0 5px; font-size: 1.2em; transition: 0.2s; }
+        .fa-print { color: #34d399; } .fa-edit { color: #fbbf24; } .fa-trash { color: #f87171; }
+        .action-icon:hover { transform: scale(1.2); }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid var(--border); }
+        th { background: rgba(255,255,255,0.1); }
+        .total-badge { background: #10b981; padding: 5px 10px; border-radius: 5px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="header-store">
+    <h1><i class="fas fa-store"></i> OboTech_Store</h1>
+    <p>Sistem Management Penjualan Digital</p>
+</div>
+
+<div class="container">
+    <div class="card">
+        <h3><i class="fas fa-plus-circle"></i> Buat Invoice</h3>
+        <input type="text" id="invNumber" oninput="this.value = this.value.replace(/[^0-9]/g, '')" placeholder="No. Invoice (Angka)">
+        <input type="text" id="customer" placeholder="Nama Pelanggan">
+        
+        <div id="itemsContainer">
+            <div class="item-list">
+                <input type="text" class="itemName" placeholder="Nama Barang">
+                <input type="text" class="itemPrice" onkeyup="formatRupiah(this)" placeholder="Harga Rp 0">
+            </div>
+        </div>
+
+        <button class="btn-add" onclick="addNewItemField()"><i class="fas fa-plus"></i> Tambah Barang</button>
+        <button class="btn-submit" onclick="saveInvoice()"><i class="fas fa-save"></i> Simpan Ke Database</button>
+    </div>
+
+    <div class="card">
+        <h3><i class="fas fa-history"></i> Riwayat Transaksi</h3>
+        <div style="overflow-x:auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Inv #</th>
+                        <th>Pelanggan</th>
+                        <th>Barang</th>
+                        <th>Total Bayar</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    const { jsPDF } = window.jspdf;
+    let editIndex = null;
+
+    function formatRupiah(input) {
+        let value = input.value.replace(/[^0-9]/g, "");
+        if (!value) { input.value = ""; return; }
+        input.value = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(value).replace("IDR", "Rp ");
+    }
+
+    function addNewItemField() {
+        const div = document.createElement('div');
+        div.className = 'item-list';
+        div.innerHTML = `
+            <input type="text" class="itemName" placeholder="Nama Barang">
+            <input type="text" class="itemPrice" onkeyup="formatRupiah(this)" placeholder="Harga Rp 0">
+            <button onclick="this.parentElement.remove()" style="background:none; color:#f87171; font-size:0.8em; padding:0;">Hapus Item</button>
+        `;
+        document.getElementById('itemsContainer').appendChild(div);
+    }
+
+    function saveInvoice() {
+        const inv = document.getElementById('invNumber').value;
+        const cust = document.getElementById('customer').value;
+        const itemNames = document.getElementsByClassName('itemName');
+        const itemPrices = document.getElementsByClassName('itemPrice');
+        
+        let items = [];
+        let totalVal = 0;
+
+        for(let i=0; i < itemNames.length; i++) {
+            if(itemNames[i].value && itemPrices[i].value) {
+                let priceRaw = parseInt(itemPrices[i].value.replace(/[^0-9]/g, ""));
+                items.push({ name: itemNames[i].value, price: priceRaw });
+                totalVal += priceRaw;
+            }
+        }
+
+        if(!inv || !cust || items.length === 0) return alert("Lengkapi data!");
+
+        const data = { inv, cust, items, total: totalVal, date: new Date().toLocaleDateString('id-ID') };
+        let db = JSON.parse(localStorage.getItem('obotech_db')) || [];
+
+        if(editIndex !== null) {
+            db[editIndex] = data;
+            editIndex = null;
+        } else {
+            db.unshift(data);
+        }
+
+        localStorage.setItem('obotech_db', JSON.stringify(db));
+        resetForm();
+        renderTable();
+    }
+
+    function renderTable() {
+        const db = JSON.parse(localStorage.getItem('obotech_db')) || [];
+        document.getElementById('tableBody').innerHTML = db.map((row, index) => `
+            <tr>
+                <td>${row.inv}</td>
+                <td>${row.cust}</td>
+                <td>${row.items.length} Item</td>
+                <td><span class="total-badge">Rp ${row.total.toLocaleString('id-ID')}</span></td>
+                <td>
+                    <i class="fas fa-print action-icon" onclick="downloadPDF(${index})" title="Cetak PDF"></i>
+                    <i class="fas fa-edit action-icon" onclick="editInvoice(${index})" title="Edit"></i>
+                    <i class="fas fa-trash action-icon" onclick="deleteInvoice(${index})" title="Hapus"></i>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function deleteInvoice(index) {
+        if(confirm("Hapus data ini?")) {
+            let db = JSON.parse(localStorage.getItem('obotech_db'));
+            db.splice(index, 1);
+            localStorage.setItem('obotech_db', JSON.stringify(db));
+            renderTable();
+        }
+    }
+
+    function editInvoice(index) {
+        let db = JSON.parse(localStorage.getItem('obotech_db'));
+        const data = db[index];
+        editIndex = index;
+
+        document.getElementById('invNumber').value = data.inv;
+        document.getElementById('customer').value = data.cust;
+        
+        document.getElementById('itemsContainer').innerHTML = "";
+        data.items.forEach(item => {
+            const div = document.createElement('div');
+            div.className = 'item-list';
+            div.innerHTML = `
+                <input type="text" class="itemName" value="${item.name}">
+                <input type="text" class="itemPrice" onkeyup="formatRupiah(this)" value="Rp ${item.price.toLocaleString('id-ID')}">
+            `;
+            document.getElementById('itemsContainer').appendChild(div);
+        });
+        window.scrollTo(0,0);
+    }
+
+    function downloadPDF(index) {
+        const data = JSON.parse(localStorage.getItem('obotech_db'))[index];
+        const doc = new jsPDF();
+
+        // Header Blue
+        doc.setFillColor(30, 58, 138); doc.rect(0, 0, 210, 40, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFontSize(24); doc.text("OboTech_Store", 15, 25);
+        doc.setFontSize(10); doc.text("Solusi Teknologi & Kebutuhan Anda", 15, 32);
+
+        // Client Info
+        doc.setTextColor(0, 0, 0);
+        doc.setFontSize(12); doc.text(`NOMOR INVOICE : #INV-${data.inv}`, 15, 50);
+        doc.text(`TANGGAL : ${data.date}`, 15, 57);
+        doc.text(`PELANGGAN : ${data.cust}`, 15, 64);
+
+        // Table Items
+        const body = data.items.map(i => [i.name, "1", `Rp ${i.price.toLocaleString('id-ID')}`]);
+        doc.autoTable({
+            startY: 75,
+            head: [['Nama Barang', 'Qty', 'Harga']],
+            body: body,
+            foot: [['', 'TOTAL BAYAR', `Rp ${data.total.toLocaleString('id-ID')}`]],
+            theme: 'grid',
+            headStyles: { fillColor: [30, 58, 138] },
+            footStyles: { fillColor: [240, 240, 240], textColor: [0, 0, 0], fontStyle: 'bold' }
+        });
+
+        // Footer
+        const finalY = doc.lastAutoTable.finalY + 15;
+        doc.setFontSize(12); doc.setFont("helvetica", "italic");
+        doc.text("Terimakasih telah berbelanja di toko kami!", 105, finalY, { align: "center" });
+
+        doc.save(`OboTech_Inv_${data.inv}.pdf`);
+    }
+
+    function resetForm() {
+        document.getElementById('invNumber').value = "";
+        document.getElementById('customer').value = "";
+        document.getElementById('itemsContainer').innerHTML = `
+            <div class="item-list">
+                <input type="text" class="itemName" placeholder="Nama Barang">
+                <input type="text" class="itemPrice" onkeyup="formatRupiah(this)" placeholder="Harga Rp 0">
+            </div>`;
+        editIndex = null;
+    }
+
+    window.onload = renderTable;
+</script>
+</body>
+</html>
